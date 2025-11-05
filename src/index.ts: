@@ -1,0 +1,67 @@
+cat > src/index.ts <<'TS'
+import { Telegraf, Markup } from 'telegraf';
+import { config } from 'dotenv';
+import fs from 'fs';
+import { PDFDocument } from 'pdf-lib';
+config();
+
+const token = process.env.BOT_TOKEN;
+if (!token) {
+  console.error('❌ BOT_TOKEN not found in .env');
+  process.exit(1);
+}
+const bot = new Telegraf(token);
+const pdfPath = './pdf/Algoritms_2018.pdf';
+
+// список алгоритмов
+const algorithms = [
+  { title: 'Клиническая смерть', page: 9 },
+  { title: 'Асистолия', page: 10 },
+  { title: 'Анафилактический шок', page: 24 },
+  { title: 'Острые отравления', page: 89 },
+  { title: 'Бронхиальная астма', page: 148 }
+];
+
+const CHUNK = 6;
+function getChunks(arr: any[], size = CHUNK) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+const chunks = getChunks(algorithms, CHUNK);
+
+bot.start(async (ctx) => {
+  const kb = chunks[0].map(a => [Markup.button.callback(a.title, `ALG_${a.page}`)]);
+  kb.push([Markup.button.callback('🧭 Как здесь искать', 'HELP'), Markup.button.callback('☎️ Контакты', 'CONTACTS')]);
+  await ctx.reply('📘 Алгоритмы 2018 — выбери раздел:', Markup.inlineKeyboard(kb));
+});
+
+bot.action(/^ALG_(\d+)$/, async (ctx) => {
+  const page = Number(ctx.match![1]);
+  try {
+    const file = fs.readFileSync(pdfPath);
+    const pdfDoc = await PDFDocument.load(file);
+    const outPdf = await PDFDocument.create();
+    const [copied] = await outPdf.copyPages(pdfDoc, [page - 1]);
+    outPdf.addPage(copied);
+    const bytes = await outPdf.save();
+    const tmp = `./pdf/alg_page_${page}.pdf`;
+    fs.writeFileSync(tmp, bytes);
+    await ctx.replyWithDocument({ source: tmp, filename: `Algorithm_page_${page}.pdf` });
+    fs.unlinkSync(tmp);
+  } catch (e) {
+    console.error(e);
+    await ctx.reply('Ошибка при обработке PDF.');
+  }
+});
+
+bot.action('HELP', (ctx) => ctx.reply('🧭 Нажми на название алгоритма — получишь нужную страницу.'));
+bot.action('CONTACTS', (ctx) => ctx.reply('☎️ MSL72Rph + TARS'));
+
+(async () => {
+  await bot.launch();
+  console.log('✅ stepspeedhelp_bot запущен');
+})();
+process.once('SIGINT', () => bot.stop('SIGINT'));
+process.once('SIGTERM', () => bot.stop('SIGTERM'));
+TS
